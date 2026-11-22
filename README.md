@@ -1,5 +1,12 @@
 # snowflake_dcm
 
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![prek](https://img.shields.io/badge/prek-enabled-brightgreen)](https://github.com/j178/prek)
+[![yamlfmt](https://img.shields.io/badge/code%20style-yamlfmt-blue)](https://github.com/google/yamlfmt)
+[![yamllint](https://img.shields.io/badge/lint-yamllint-blue)](https://github.com/adrienverge/yamllint)
+[![Dependabot](https://img.shields.io/badge/dependabot-enabled-025E8C?logo=dependabot)](.github/dependabot.yml)
+[![Snowflake DCM](https://img.shields.io/badge/Snowflake-DCM%20Projects-29B5E8?logo=snowflake&logoColor=white)](https://docs.snowflake.com/en/user-guide/dcm-projects/dcm-projects-use)
+
 Infrastructure-as-code for a Snowflake medallion layout, managed with
 [Snowflake DCM Projects](https://docs.snowflake.com/en/user-guide/dcm-projects/dcm-projects-use)
 and the Snowflake CLI (`snow dcm`). Python tooling is managed with [uv](https://docs.astral.sh/uv/).
