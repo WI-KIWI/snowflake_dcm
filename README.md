@@ -9,8 +9,8 @@ and the Snowflake CLI (`snow dcm`). Python tooling is managed with [uv](https://
 | Database      | Layer  | Purpose                          | Schemas   |
 |---------------|--------|----------------------------------|-----------|
 | `"10_BRONZE"` | Bronze | Raw / landed data                | `EXT_STG` |
-| `"20_SILVER"` | Silver | Cleansed / conformed data        | –         |
-| `"30_GOLD"`   | Gold   | Business-ready data              | –         |
+| `"20_SILVER"` | Silver | Data Vault 2.0 (dbt)             | `STAGE`, `RAW_VAULT`, `BUSINESS_VAULT`, `DM_PREP` (star-schema tables) |
+| `"30_GOLD"`   | Gold   | Business-ready data (dbt)        | `DATA_MARTS` (views for consumers), `SEMANTIC_LAYER` (semantic views, Cortex Agents) |
 
 > **Quoting:** these database names start with a digit, so Snowflake only accepts them
 > as double-quoted identifiers, which are case-sensitive. Always write them as
@@ -61,6 +61,9 @@ snowflake_dcm/
 | `DBT_WH`                     | `USAGE`, `OPERATE`                                                          |
 | `"10_BRONZE"`, `"20_SILVER"`, `"30_GOLD"` | `USAGE`, `CREATE SCHEMA`                                       |
 | `"10_BRONZE".EXT_STG`        | `USAGE`, `CREATE TABLE / VIEW / EXTERNAL TABLE / STAGE / FILE FORMAT`       |
+| `"20_SILVER".STAGE`, `RAW_VAULT`, `BUSINESS_VAULT`, `DM_PREP` | `USAGE`, `CREATE TABLE`, `CREATE VIEW`                |
+| `"30_GOLD".DATA_MARTS`                              | `USAGE`, `CREATE TABLE`, `CREATE VIEW`                |
+| `"30_GOLD".SEMANTIC_LAYER`                          | `USAGE`, `CREATE SEMANTIC VIEW`, `CREATE AGENT`, `CREATE VIEW` |
 
 dbt owns every schema, table and view it creates, so it needs no future grants for its
 own objects. If another role loads data into `EXT_STG`, that role must grant
