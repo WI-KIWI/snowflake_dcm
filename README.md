@@ -1,5 +1,6 @@
 # snowflake_dcm
 
+[![DCM pipeline](https://github.com/WI-KIWI/snowflake_dcm/actions/workflows/dcm.yml/badge.svg?branch=main)](https://github.com/WI-KIWI/snowflake_dcm/actions/workflows/dcm.yml)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![prek](https://img.shields.io/badge/prek-enabled-brightgreen)](https://github.com/j178/prek)
 [![yamlfmt](https://img.shields.io/badge/code%20style-yamlfmt-blue)](https://github.com/google/yamlfmt)
@@ -30,6 +31,10 @@ databases it manages, so it is not affected by changes to them.
 
 ```
 snowflake_dcm/
+├── .github/
+│   ├── workflows/dcm.yml                # CI/CD: lint → plan → (approved) deploy
+│   ├── actions/setup-dcm/action.yml     # shared setup: uv, key file, manifest, SNOW_CONN
+│   └── dependabot.yml                   # weekly updates: uv packages, GitHub Actions
 ├── manifest.example.yml                 # DCM manifest template (committed)
 ├── manifest.yml                         # your copy with the real account identifier (git-ignored)
 ├── sources/
@@ -205,6 +210,48 @@ uv run snow dcm --help
 > `snow dcm purge` drops **every object managed by the project**, and `snow dcm drop`
 > removes the project object itself (deployed objects are kept). Do not run either
 > unless you mean to.
+
+## CI/CD (GitHub Actions)
+
+[`.github/workflows/dcm.yml`](.github/workflows/dcm.yml):
+
+| Trigger                    | Lint (prek) | `snow dcm plan` | `snow dcm deploy`                  |
+|----------------------------|-------------|-----------------|------------------------------------|
+| Push to any branch ≠ `main` | ✓           | ✓               | –                                  |
+| Pull request               | ✓           | ✓ (not for forks: no secrets) | –                    |
+| Push to `main`             | ✓           | ✓               | ✓ after plan is green **and** manual approval |
+
+- **Manual approval** is the GitHub Environment `snowflake-trial` with required reviewers.
+  The deploy job waits with **Review deployments → Approve and deploy** in the run view.
+- The plan output is shown in the job summary and uploaded as artifact `dcm-plan`
+  (`plan.txt`, `out/*.json`). `out/rendered/` is never uploaded because it contains the
+  account identifier, and artifacts of a public repo are downloadable by anyone.
+- CI generates `manifest.yml` from `manifest.example.yml` and connects with a
+  temporary key-pair connection as `TECH_USER__DCM` / `TECH_ROLE__DCM`.
+
+### One-time setup
+
+1. **CI key for the service user.** CI uses its own key pair, in the user's second key slot,
+   so the local key never leaves your machine:
+   ```bash
+   openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -nocrypt \
+     -out ~/.snowflake/keys/snowflake_trial_dcm_ci_rsa_key.p8
+   openssl rsa -in ~/.snowflake/keys/snowflake_trial_dcm_ci_rsa_key.p8 -pubout \
+     -out ~/.snowflake/keys/snowflake_trial_dcm_ci_rsa_key.pub
+   ```
+   ```sql
+   ALTER USER TECH_USER__DCM SET RSA_PUBLIC_KEY_2 = '<public key body, no BEGIN/END lines>';
+   ```
+2. **Repository secrets** (Settings → Secrets and variables → Actions → New repository secret):
+
+   | Secret                      | Value                                                  |
+   |-----------------------------|--------------------------------------------------------|
+   | `SNOWFLAKE_ACCOUNT`         | account identifier, `<ORGNAME>-<ACCOUNTNAME>`          |
+   | `SNOWFLAKE_DCM_PRIVATE_KEY` | full content of `snowflake_trial_dcm_ci_rsa_key.p8`, including the BEGIN/END lines |
+
+3. **Environment with approval** (Settings → Environments → New environment):
+   name `snowflake-trial`, enable **Required reviewers** and add yourself. Optionally
+   restrict **Deployment branches** to `main`.
 
 ## Writing definitions
 
