@@ -80,6 +80,22 @@ Install the tooling (this provides the `snow` CLI inside the project environment
 ```bash
 uv sync
 uv run snow --version
+uv run prek install    # enable the git pre-commit hook (once per clone)
+```
+
+All tool versions are pinned exactly (`snowflake-cli` in `dependencies`, `prek` and
+`yamllint` in the `dev` group) and locked in `uv.lock`. Dependabot
+(`.github/dependabot.yml`) opens a weekly PR against `dev` to update them.
+
+### Pre-commit hooks
+
+`.pre-commit-config.yaml` runs with [prek](https://prek.j178.dev) on every commit:
+whitespace / end-of-file / line-ending fixes, YAML and TOML syntax, merge-conflict
+markers, large files, **private keys** (`detect-private-key`), `uv lock` when
+`pyproject.toml` changes, `yamlfmt` and `yamllint --strict`. SQL is not formatted.
+
+```bash
+uv run prek run --all-files    # run all hooks on the whole repo
 ```
 
 ## One-time setup

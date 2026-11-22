@@ -4,6 +4,6 @@ default_target: TRIAL
 
 targets:
   TRIAL:
-    account_identifier: <ORGNAME>-<ACCOUNTNAME>   # your Snowflake account identifier
+    account_identifier: <ORGNAME>-<ACCOUNTNAME> # your Snowflake account identifier
     project_name: OPS_DB.IAC.DCM_MEDALLION
     project_owner: TECH_ROLE__DCM
