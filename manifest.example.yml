@@ -1,0 +1,9 @@
+manifest_version: 2
+type: DCM_PROJECT
+default_target: TRIAL
+
+targets:
+  TRIAL:
+    account_identifier: <ORGNAME>-<ACCOUNTNAME>   # your Snowflake account identifier
+    project_name: OPS_DB.IAC.DCM_MEDALLION
+    project_owner: TECH_ROLE__DCM

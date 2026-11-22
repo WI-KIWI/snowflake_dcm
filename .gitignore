@@ -1,0 +1,13 @@
+# DCM local output
+out/
+
+# Bootstrap script contains the real public key / account-specific values
+setup/00_bootstrap_trial.sql
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+
+# Account-specific DCM manifest (copy from manifest.example.yml)
+manifest.yml

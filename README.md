@@ -1,0 +1,207 @@
+# snowflake_dcm
+
+Infrastructure-as-code for a Snowflake medallion layout, managed with
+[Snowflake DCM Projects](https://docs.snowflake.com/en/user-guide/dcm-projects/dcm-projects-use)
+and the Snowflake CLI (`snow dcm`). Python tooling is managed with [uv](https://docs.astral.sh/uv/).
+
+## What this project deploys
+
+| Database      | Layer  | Purpose                          | Schemas   |
+|---------------|--------|----------------------------------|-----------|
+| `"10_BRONZE"` | Bronze | Raw / landed data                | `EXT_STG` |
+| `"20_SILVER"` | Silver | Cleansed / conformed data        | –         |
+| `"30_GOLD"`   | Gold   | Business-ready data              | –         |
+
+> **Quoting:** these database names start with a digit, so Snowflake only accepts them
+> as double-quoted identifiers, which are case-sensitive. Always write them as
+> `"10_BRONZE"`, `"20_SILVER"` and `"30_GOLD"`, in definitions, queries and grants.
+
+The DCM project object itself lives at `OPS_DB.IAC.DCM_MEDALLION`, outside the
+databases it manages, so it is not affected by changes to them.
+
+## Repository layout
+
+```
+snowflake_dcm/
+├── manifest.example.yml                 # DCM manifest template (committed)
+├── manifest.yml                         # your copy with the real account identifier (git-ignored)
+├── sources/
+│   └── definitions/
+│       ├── 00_databases.sql             # DEFINE DATABASE statements
+│       ├── 10_schemas.sql               # DEFINE SCHEMA statements
+│       ├── 20_warehouses.sql            # DEFINE WAREHOUSE (DBT_WH)
+│       ├── 30_roles.sql                 # DEFINE ROLE (TECH_ROLE__DBT)
+│       └── 90_grants.sql                # privileges for TECH_ROLE__DBT
+├── setup/
+│   ├── 00_bootstrap_trial.example.sql   # one-time account bootstrap (template, committed)
+│   └── 00_bootstrap_trial.sql           # your filled-in copy (git-ignored)
+├── pyproject.toml / uv.lock             # uv-managed tooling (snowflake-cli)
+└── out/                                 # local output from `snow dcm plan` (git-ignored)
+```
+
+## Accounts, roles and objects
+
+| Item                | Name                     | Notes                                              |
+|---------------------|--------------------------|----------------------------------------------------|
+| Account (target)    | `<ORGNAME>-<ACCOUNTNAME>` | Your account, target `TRIAL` in `manifest.yml`    |
+| Deployer role       | `TECH_ROLE__DCM`                | Owns the DCM project and every object it deploys   |
+| Service user        | `TECH_USER__DCM`                | `TYPE = SERVICE`, key-pair (JWT) authentication    |
+| Warehouse           | `DCM_WH`                 | Standard, Gen1, XSMALL, auto-suspend 60 s          |
+| Project home        | `OPS_DB.IAC`           | Holds the DCM project object                       |
+| CLI connection      | `snowflake_trial_dcm`    | In `~/.snowflake/connections.toml`                 |
+| dbt role            | `TECH_ROLE__DBT`                 | Deployed by DCM; see "dbt access" below            |
+| dbt warehouse       | `DBT_WH`                 | Deployed by DCM; Standard, Gen1, XSMALL            |
+
+### dbt access (`TECH_ROLE__DBT`)
+
+`TECH_ROLE__DBT` is defined in `sources/definitions/30_roles.sql`, is granted to `SYSADMIN`, and has:
+
+| Scope                        | Privileges                                                                  |
+|------------------------------|-----------------------------------------------------------------------------|
+| `DBT_WH`                     | `USAGE`, `OPERATE`                                                          |
+| `"10_BRONZE"`, `"20_SILVER"`, `"30_GOLD"` | `USAGE`, `CREATE SCHEMA`                                       |
+| `"10_BRONZE".EXT_STG`        | `USAGE`, `CREATE TABLE / VIEW / EXTERNAL TABLE / STAGE / FILE FORMAT`       |
+
+dbt owns every schema, table and view it creates, so it needs no future grants for its
+own objects. If another role loads data into `EXT_STG`, that role must grant
+`SELECT` to `TECH_ROLE__DBT` on the objects it creates.
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (for example, `brew install uv`)
+- `ACCOUNTADMIN` access to the target account, for the one-time bootstrap only
+- `openssl`, to generate the key pair
+
+Install the tooling (this provides the `snow` CLI inside the project environment):
+
+```bash
+uv sync
+uv run snow --version
+```
+
+## One-time setup
+
+### 1. Generate a key pair for the service user
+
+```bash
+mkdir -p ~/.snowflake/keys
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -nocrypt \
+  -out ~/.snowflake/keys/snowflake_trial_dcm_rsa_key.p8
+openssl rsa -in ~/.snowflake/keys/snowflake_trial_dcm_rsa_key.p8 -pubout \
+  -out ~/.snowflake/keys/snowflake_trial_dcm_rsa_key.pub
+chmod 600 ~/.snowflake/keys/snowflake_trial_dcm_rsa_key.p8
+```
+
+The private key (`.p8`) never leaves your machine and must never be committed.
+
+### 2. Create your manifest
+
+```bash
+cp manifest.example.yml manifest.yml
+```
+
+Replace `<ORGNAME>-<ACCOUNTNAME>` in `manifest.yml` with your account identifier.
+`manifest.yml` is git-ignored, so the account identifier is never committed.
+
+### 3. Bootstrap the account
+
+```bash
+cp setup/00_bootstrap_trial.example.sql setup/00_bootstrap_trial.sql
+# Print the public key body (no BEGIN/END lines) to paste into the script:
+grep -v -- '-----' ~/.snowflake/keys/snowflake_trial_dcm_rsa_key.pub | tr -d '\n'; echo
+```
+
+Replace `<PASTE_PUBLIC_KEY_BODY_HERE>` in `setup/00_bootstrap_trial.sql` with that value,
+then run the whole script as `ACCOUNTADMIN` in a Snowsight worksheet. The script is safe
+to re-run: it uses `IF NOT EXISTS` and plain grants. It creates:
+
+- the role `TECH_ROLE__DCM`, with `CREATE DATABASE`, `CREATE WAREHOUSE` and `CREATE ROLE` on the account
+- the Gen1 warehouse `DCM_WH`
+- `OPS_DB.IAC`, with `CREATE DCM PROJECT` granted to `TECH_ROLE__DCM`
+- the service user `TECH_USER__DCM`, with the public key attached
+
+> If `DCM_WH` already existed before you ran the script, `CREATE WAREHOUSE IF NOT EXISTS`
+> skips it. To switch an existing warehouse to Gen1:
+> `ALTER WAREHOUSE DCM_WH SUSPEND; ALTER WAREHOUSE DCM_WH SET GENERATION = '1';`
+
+### 4. Add the CLI connection
+
+Add this block to `~/.snowflake/connections.toml`, and keep that file at `chmod 600`:
+
+```toml
+[snowflake_trial_dcm]
+account = "<ORGNAME>-<ACCOUNTNAME>"
+host = "<ORGNAME>-<ACCOUNTNAME>.snowflakecomputing.com"
+user = "TECH_USER__DCM"
+authenticator = "SNOWFLAKE_JWT"
+private_key_file = "~/.snowflake/keys/snowflake_trial_dcm_rsa_key.p8"  # use the absolute path if ~ is not expanded
+role = "TECH_ROLE__DCM"
+warehouse = "DCM_WH"
+database = "OPS_DB"
+schema = "IAC"
+```
+
+Check that the connection works:
+
+```bash
+uv run snow connection test -c snowflake_trial_dcm
+```
+
+### 5. Create the DCM project object
+
+Run this once per target:
+
+```bash
+uv run snow dcm create -c snowflake_trial_dcm
+```
+
+## Day-to-day workflow
+
+1. Edit or add definition files under `sources/definitions/`.
+2. Preview the changes. This is a dry run, and nothing is applied:
+   ```bash
+   uv run snow dcm plan -c snowflake_trial_dcm
+   ```
+3. Review the plan output (written locally to `out/`).
+4. Apply the changes:
+   ```bash
+   uv run snow dcm deploy -c snowflake_trial_dcm
+   ```
+
+Other useful commands:
+
+```bash
+uv run snow dcm describe          -c snowflake_trial_dcm
+uv run snow dcm list-deployments  -c snowflake_trial_dcm
+uv run snow dcm --help
+```
+
+> `snow dcm purge` drops **every object managed by the project**, and `snow dcm drop`
+> removes the project object itself (deployed objects are kept). Do not run either
+> unless you mean to.
+
+## Writing definitions
+
+- Definition files may contain only `DEFINE`, `GRANT` or `ATTACH` statements.
+- Each object may be defined only once across the whole project.
+- Use fully qualified names for schema-level objects, for example
+  `"10_BRONZE".EXT_STG.MY_TABLE`.
+- Removing a `DEFINE` and deploying again **drops** that object. Always review
+  `snow dcm plan` before you deploy.
+
+Example of adding a schema to the silver layer, in `sources/definitions/10_schemas.sql`:
+
+```sql
+DEFINE SCHEMA "20_SILVER".CORE COMMENT = 'Conformed core entities';
+```
+
+## Security notes
+
+- `manifest.yml` is git-ignored because it contains your account identifier. Commit
+  changes to `manifest.example.yml` instead.
+- `setup/00_bootstrap_trial.sql` is git-ignored because it contains account-specific
+  values. Commit changes to `00_bootstrap_trial.example.sql` instead.
+- Private keys live under `~/.snowflake/keys/` and are never stored in this repository.
+- To rotate the key, generate a new pair, then run
+  `ALTER USER TECH_USER__DCM SET RSA_PUBLIC_KEY_2 = '<new key>';`, switch `private_key_file`
+  to the new key, and finally `ALTER USER TECH_USER__DCM UNSET RSA_PUBLIC_KEY;`.
