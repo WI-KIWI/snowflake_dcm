@@ -32,9 +32,10 @@ databases it manages, so it is not affected by changes to them.
 ```
 snowflake_dcm/
 ├── .github/
-│   ├── workflows/dcm.yml                # CI/CD: lint → plan → (approved) deploy
+│   ├── workflows/dcm.yml                # CI/CD: secret scan → lint → plan → (approved) deploy
 │   ├── actions/setup-dcm/action.yml     # shared setup: uv, key file, manifest, SNOW_CONN
 │   └── dependabot.yml                   # weekly updates: uv packages, GitHub Actions
+├── .gitleaks.toml                       # secret-scan rules (defaults + Snowflake account id)
 ├── manifest.example.yml                 # DCM manifest template (committed)
 ├── manifest.yml                         # your copy with the real account identifier (git-ignored)
 ├── sources/
@@ -215,11 +216,19 @@ uv run snow dcm --help
 
 [`.github/workflows/dcm.yml`](.github/workflows/dcm.yml):
 
-| Trigger                    | Lint (prek) | `snow dcm plan` | `snow dcm deploy`                  |
-|----------------------------|-------------|-----------------|------------------------------------|
-| Push to any branch ≠ `main` | ✓           | ✓               | –                                  |
-| Pull request               | ✓           | ✓ (not for forks: no secrets) | –                    |
-| Push to `main`             | ✓           | ✓               | ✓ after plan is green **and** manual approval |
+| Trigger                     | Secret scan | Lint (prek) | `snow dcm plan` | `snow dcm deploy` |
+|-----------------------------|-------------|-------------|-----------------|-------------------|
+| Push to any branch ≠ `main` | ✓           | ✓           | ✓               | –                 |
+| Pull request                | ✓           | ✓           | ✓ (not for forks: no secrets) | – |
+| Push to `main`              | ✓           | ✓           | ✓               | ✓ after plan is green **and** manual approval |
+
+Stages run in this order, and a failed stage blocks every later one.
+
+- **Secret scan** runs [gitleaks](https://github.com/gitleaks/gitleaks) over the **full git
+  history** with [`.gitleaks.toml`](.gitleaks.toml): the default rules (private keys, cloud
+  tokens, JWTs, …) plus a rule for real Snowflake account identifiers in manifests and
+  connection configs (the `<ORGNAME>-<ACCOUNTNAME>` placeholder is allowed). Findings are
+  redacted in the log. The gitleaks version and checksum are pinned in the workflow `env`.
 
 - **Manual approval** is the GitHub Environment `snowflake-trial` with required reviewers.
   The deploy job waits with **Review deployments → Approve and deploy** in the run view.

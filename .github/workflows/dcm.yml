@@ -1,7 +1,8 @@
 # =============================================================================
 # DCM pipeline
-#   any branch / pull request : lint -> plan
-#   main                      : lint -> plan -> deploy (waits for manual approval)
+#   any branch / pull request : secret scan -> lint -> plan
+#   main                      : secret scan -> lint -> plan -> deploy (waits for manual approval)
+# A failed stage blocks every later stage.
 # The manual "play button" is the GitHub Environment `snowflake-trial` with required
 # reviewers: the deploy job pauses until someone clicks "Review deployments" -> Approve.
 # Setup (once): see README "CI/CD".
@@ -27,10 +28,44 @@ env:
   DCM_WAREHOUSE: DCM_WH
   DCM_DATABASE: OPS_DB
   DCM_SCHEMA: IAC
+  # gitleaks CLI release + SHA-256 of its linux_x64 tarball (from the release's checksums.txt).
+  # Update both together: https://github.com/gitleaks/gitleaks/releases
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 
 jobs:
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the full history, not only the last commit
+
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+
+      - name: Scan git history for secrets
+        # Exit code 1 on any finding fails this job and blocks lint, plan and deploy.
+        # --redact keeps the secret values out of the (public) log.
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . \
+            --config .gitleaks.toml \
+            --redact \
+            --verbose \
+            --no-banner \
+            --exit-code 1
+
   lint:
     name: Lint (prek)
+    needs: secret-scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,7 +117,7 @@ jobs:
 
   deploy:
     name: DCM deploy
-    needs: [lint, plan]
+    needs: [secret-scan, lint, plan]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Required reviewers on this environment = manual approval before the job starts.
