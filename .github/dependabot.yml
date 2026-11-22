@@ -5,7 +5,7 @@ updates:
   # Python tooling managed with uv (pyproject.toml + uv.lock)
   - package-ecosystem: "uv"
     directory: "/"
-    target-branch: "dev"
+    # No target-branch: PRs go to the default branch (main), like security updates do.
     schedule:
       interval: "weekly"
       day: "monday"

@@ -92,7 +92,7 @@ uv run prek install    # enable the git pre-commit hook (once per clone)
 
 All tool versions are pinned exactly (`snowflake-cli` in `dependencies`, `prek` and
 `yamllint` in the `dev` group) and locked in `uv.lock`. Dependabot
-(`.github/dependabot.yml`) opens a weekly PR against `dev` to update them.
+(`.github/dependabot.yml`) opens a weekly PR against the default branch (`main`) to update them.
 
 ### Pre-commit hooks
 
